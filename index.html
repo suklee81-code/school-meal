@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>바이브고등학교 스마트 식단표</title>
+  
+  <!-- Tailwind CSS: UI 스타일링을 쉽게 하기 위해 사용하는 CSS 프레임워크입니다. -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    // Tailwind CSS의 설정을 확장하여 원하는 애니메이션 효과를 정의합니다.
+    tailwind.config = {
+      theme: {
+        extend: {
+          animation: {
+            fadeIn: 'fadeIn 0.3s ease-in-out',
+            slideUp: 'slideUp 0.4s ease-out',
+          },
+          keyframes: {
+            fadeIn: {
+              '0%': { opacity: '0' },
+              '100%': { opacity: '1' },
+            },
+            slideUp: {
+              '0%': { opacity: '0', transform: 'translateY(20px)' },
+              '100%': { opacity: '1', transform: 'translateY(0)' },
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- FontAwesome Icons: 웹앱 곳곳에 들어갈 예쁜 아이콘들을 사용하기 위한 라이브러리입니다. -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  
+  <!-- Google Fonts: 글꼴을 더 깔끔하고 가독성 좋게 변경하기 위해 눈누/Google 폰트를 불러옵니다. -->
+  <link href="https://fonts.googleapis.com/css2?family=Jua&family=Nunito:wght@600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+
+  <!-- React & ReactDOM: 사용자 인터페이스(UI)를 구성하기 위한 리액트 라이브러리입니다. -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  
+  <!-- Babel: 브라우저가 최신 자바스크립트 및 JSX 문법을 이해할 수 있도록 변환해주는 도구입니다. -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <style>
+    /* 기본 폰트 설정 및 모바일 기기를 고려한 스크롤바 디자인 변경 */
+    body { 
+      font-family: 'Nunito', 'Jua', 'Noto Sans KR', sans-serif; 
+      background-color: #E2E8F0; /* PC 화면에서 볼 때 배경을 회색으로 처리하여 웹앱이 중앙에 집중되도록 합니다. */
+    }
+    .hide-scrollbar::-webkit-scrollbar {
+      display: none; /* 크롬, 사파리 등에서 스크롤바 감추기 */
+    }
+    .hide-scrollbar {
+      -ms-overflow-style: none; /* 인터넷 익스플로러에서 스크롤바 감추기 */
+      scrollbar-width: none; /* 파이어폭스에서 스크롤바 감추기 */
+    }
+  </style>
+</head>
+<body>
+  <!-- 리액트 컴포넌트가 그려질 기준점(Root) 엘리먼트입니다. -->
+  <div id="root"></div>
+
+  <!-- type="text/babel" 설정을 통해 Babel이 이 스크립트 안의 JSX 코드를 일반 JS로 컴파일하게 만듭니다. -->
+  <script type="text/babel">
+    const { useState, useEffect, useMemo } = React;
+
+    // 대한민국 학교 급식에서 표준으로 사용하는 19가지 알레르기 유발 식품 정보입니다.
+    const ALLERGENS = {
+      1: { name: '난류', emoji: '🥚' },
+      2: { name: '우유', emoji: '🥛' },
+      3: { name: '메밀', emoji: '🌾' },
+      4: { name: '땅콩', emoji: '🥜' },
+      5: { name: '대두', emoji: '🫘' },
+      6: { name: '밀', emoji: '🍞' },
+      7: { name: '고등어', emoji: '🐟' },
+      8: { name: '게', emoji: '🦀' },
+      9: { name: '새우', emoji: '🦐' },
+      10: { name: '돼지고기', emoji: '🐷' },
+      11: { name: '복숭아', emoji: '🍑' },
+      12: { name: '토마토', emoji: '🍅' },
+      13: { name: '아황산류', emoji: '🧪' },
+      14: { name: '호두', emoji: '🥜' },
+      15: { name: '닭고기', emoji: '🐔' },
+      16: { name: '쇠고기', emoji: '🐮' },
+      17: { name: '오징어', emoji: '🦑' },
+      18: { name: '조개류', emoji: '🦪' },
+      19: { name: '잣', emoji: '🌲' }
+    };
+
+    function App() {
+      // --- 상태(State) 관리 ---
+      // selectedDate: 현재 사용자가 선택한 날짜 정보를 담고 있습니다. (기본값: 오늘 날짜)
+      const [selectedDate, setSelectedDate] = useState(new Date());
+      // loading: 급식 데이터를 서버에서 가져오는 중인지 여부를 저장합니다.
+      const [loading, setLoading] = useState(false);
+      // error: 데이터를 가져오는 과정에서 오류가 생겼을 때 오류 메시지를 담습니다.
+      const [error, setError] = useState(null);
+      // mealData: 오늘 하루의 급식 정보(메뉴명, 칼로리 정보, 급식 종류 등)를 저장합니다.
+      const [mealData, setMealData] = useState(null);
+      // weeklyMeals: 주간 급식 조회를 했을 때 요일별 급식 데이터를 객체 형태로 저장합니다.
+      const [weeklyMeals, setWeeklyMeals] = useState({});
+      // viewMode: 'daily'(일간 급식) 또는 'weekly'(주간 급식) 보기 모드를 설정합니다.
+      const [viewMode, setViewMode] = useState('daily');
+      // selectedAllergens: 사용자가 주의 대상으로 체크한 알레르기 번호들의 배열입니다.
+      const [selectedAllergens, setSelectedAllergens] = useState([]);
+      // notification: 화면 상단에 띄워줄 임시 알림 메시지 상태입니다.
+      const [notification, setNotification] = useState(null);
+      // showAllergenFilter: 알레르기 선택 창을 보여줄지 숨길지 여부입니다.
+      const [showAllergenFilter, setShowAllergenFilter] = useState(false);
+
+      // --- 학교 기본 정보 설정 ---
+      const schoolConfig = {
+        officeCode: 'J10', // 교육청 코드 (예시: 경기도교육청 J10)
+        schoolCode: '7679380', // 학교 고유 코드
+        schoolName: '바이브고등학교',
+      };
+
+      // Date 객체를 나이스(NEIS) API 규격인 'YYYYMMDD' 형태의 문자열로 변환해주는 헬퍼 함수입니다.
+      const formatDateString = (date) => {
+        const y = date.getFullYear();
+        const m = String(date.getMonth() + 1).padStart(2, '0');
+        const d = String(date.getDate()).padStart(2, '0');
+        return `${y}${m}${d}`;
+      };
+
+      // 요일 인덱스(0~6)를 한글 요일명으로 반환해주는 함수입니다.
+      const getDayOfWeekKorean = (date) => {
+        const days = ['일', '월', '화', '수', '목', '금', '토'];
+        return days[date.getDay()];
+      };
+
+      // 사용자에게 잠깐 보였다가 사라지는 토스트 알림을 실행하는 함수입니다.
+      const triggerNotification = (message, type = 'info') => {
+        setNotification({ message, type });
+        setTimeout(() => setNotification(null), 3000);
+      };
+
+      // --- API 통신 함수 (일일 식단 조회) ---
+      const fetchMeals = async (targetDate) => {
+        setLoading(true);
+        setError(null);
+        const dateStr = formatDateString(targetDate);
+
+        try {
+          // Vercel Serverless Function 혹은 로컬 백엔드 API 서버를 호출합니다.
+          const url = `/api/meals?date=${dateStr}`;
+          
+          const response = await fetch(url);
+          if (!response.ok) throw new Error('서버 통신 실패');
+          
+          const json = await response.json();
+
+          // 나이스 급식 API 응답 데이터 처리
+          if (json.mealServiceDietInfo) {
+            const data = json.mealServiceDietInfo[1].row[0];
+            setMealData({
+              DDISH_NM: data.DDISH_NM,       // 급식 메뉴 문자열 (예: "쌀밥<br/>김치찌개(5.9.)")
+              CAL_INFO: data.CAL_INFO,       // 칼로리 정보 (예: "650 kcal")
+              MMLAL_INFO: data.MMLAL_INFO || '중식' // 급식 구분 (보통 중식)
+            });
+          } else {
+            // 해당 날짜에 급식이 없는 경우
+            setMealData(null);
+            if (json.RESULT && json.RESULT.CODE === 'INFO-200') {
+              setError('등록된 급식이 없습니다. (주말, 방학 등)');
+            } else {
+              setError(json.RESULT?.MESSAGE || '정보를 가져오지 못했습니다.');
+            }
+          }
+        } catch (err) {
+          console.error(err);
+          setError('서버 연결 중 오류가 발생했습니다.');
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      // --- API 통신 함수 (주간 식단 조회) ---
+      const fetchWeeklyMeals = async (currentDate) => {
+        setLoading(true);
+        
+        // 이번 주의 월요일 날짜를 계산합니다.
+        const weekStart = new Date(currentDate);
+        const day = weekStart.getDay();
+        const diff = weekStart.getDate() - day + (day === 0 ? -6 : 1);
+        weekStart.setDate(diff);
+
+        const fromDateStr = formatDateString(weekStart);
+        
+        // 월요일부터 4일 뒤인 금요일 날짜를 계산합니다.
+        const weekEnd = new Date(weekStart);
+        weekEnd.setDate(weekStart.getDate() + 4);
+        const toDateStr = formatDateString(weekEnd);
+
+        try {
+          const url = `/api/meals?startDate=${fromDateStr}&endDate=${toDateStr}`;
+          
+          const response = await fetch(url);
+          const json = await response.json();
+          
+          if (json.mealServiceDietInfo) {
+            const rows = json.mealServiceDietInfo[1].row;
+            const resultObj = {};
+            // 조회한 데이터를 날짜별로 매핑하여 상태에 저장합니다.
+            rows.forEach(item => {
+              resultObj[item.MLSV_YMD] = {
+                DDISH_NM: item.DDISH_NM,
+                CAL_INFO: item.CAL_INFO,
+              };
+            });
+            setWeeklyMeals(resultObj);
+          } else {
+            setWeeklyMeals({});
+          }
+        } catch (err) {
+          console.error(err);
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      // selectedDate(선택된 날짜)가 변경될 때마다 급식 정보를 다시 불러옵니다.
+      useEffect(() => {
+        fetchMeals(selectedDate);
+        if (viewMode === 'weekly') fetchWeeklyMeals(selectedDate);
+      }, [selectedDate]);
+
+      // viewMode(일간/주간 보기)가 변경될 때 주간 식단을 불러와야 하는 경우 처리합니다.
+      useEffect(() => {
+        if (viewMode === 'weekly') fetchWeeklyMeals(selectedDate);
+      }, [viewMode]);
+
+      // 날짜 변경 버튼 클릭 시 (이전날: -1, 다음날: 1) 호출되는 함수입니다.
+      const changeDate = (amount) => {
+        const next = new Date(selectedDate);
+        next.setDate(selectedDate.getDate() + amount);
+        setSelectedDate(next);
+      };
+
+      // 특정 알레르기 성분 필터를 토글(선택/해제)하는 함수입니다.
+      const toggleAllergen = (num) => {
+        if (selectedAllergens.includes(num)) {
+          setSelectedAllergens(prev => prev.filter(x => x !== num));
+        } else {
+          setSelectedAllergens(prev => [...prev, num]);
+          triggerNotification(`${ALLERGENS[num].emoji} ${ALLERGENS[num].name} 필터 활성화!`, 'warning');
+        }
+      };
+
+      // 나이스 API의 급식 문자열(HTML <br/>과 알레르기 번호 괄호 포함)을 파싱하여 정제된 객체 배열로 반환합니다.
+      const parseMenu = (rawString) => {
+        if (!rawString) return [];
+        return rawString.split(/<br\s*\/?>/gi).map(item => {
+          item = item.trim();
+          if(!item) return null;
+          
+          // 메뉴명에서 괄호 안의 알레르기 번호 패턴을 찾습니다. (예: "돈까스(1.2.5.6.10.)" -> "돈까스", ["1", "2", "5", "6", "10"])
+          const match = item.match(/\(([^)]+)\)/);
+          const name = item.replace(/\([^)]+\)/g, '').trim(); // 괄호 제거한 순수 메뉴명
+          let codes = match && match[1] ? match[1].split('.').map(Number).filter(n => !isNaN(n)) : [];
+          
+          return { name, allergens: codes };
+        }).filter(Boolean);
+      };
+
+      // 메뉴의 알레르기 코드와 사용자가 선택한 알레르기 필터가 매칭되는지 확인합니다.
+      const checkAllergenMatch = (codes) => codes.some(c => selectedAllergens.includes(c));
+
+      // 오늘 식단 중 경고 대상(선택된 알레르기가 포함된) 메뉴가 몇 개인지 계산합니다.
+      const activeAllergyCount = useMemo(() => {
+        if (!mealData) return 0;
+        return parseMenu(mealData.DDISH_NM).filter(item => checkAllergenMatch(item.allergens)).length;
+      }, [mealData, selectedAllergens]);
+
+      // '오늘' 버튼을 누르면 오늘 날짜로 즉시 이동합니다.
+      const goToday = () => {
+        setSelectedDate(new Date());
+        triggerNotification('오늘 날짜로 이동했습니다.', 'success');
+      };
+
+      return (
+        <div className="w-full flex justify-center selection:bg-blue-200">
+          {/* 웹앱의 메인 카드 바디 (모바일 뷰에 최적화된 최대 너비 max-w-md 설정) */}
+          <div className="w-full max-w-md bg-[#F8F7F4] min-h-screen shadow-2xl relative flex flex-col overflow-x-hidden">
+            
+            {/* 상단 팝업 알림 (토스트 메시지) */}
+            {notification && (
+              <div className="absolute top-16 left-1/2 -translate-x-1/2 z-50 w-11/12 max-w-sm">
+                <div className={`flex items-center gap-2 px-4 py-3 rounded-2xl shadow-xl border animate-fadeIn ${
+                  notification.type === 'warning' ? 'bg-amber-500 text-white border-amber-400' :
+                  notification.type === 'success' ? 'bg-blue-500 text-white border-blue-400' :
+                  'bg-slate-800 text-white border-slate-700'
+                }`}>
+                  {notification.type === 'warning' ? <i className="fa-solid fa-triangle-exclamation"></i> : <i className="fa-solid fa-bell"></i>}
+                  <span className="font-bold text-sm">{notification.message}</span>
+                </div>
+              </div>
+            )}
+
+            {/* 헤더 영역 */}
+            <header className="bg-white/90 backdrop-blur-md sticky top-0 z-40 px-5 py-3 flex items-center shadow-sm relative overflow-hidden">
+              <div className="w-20 h-20 shrink-0 transition-transform hover:scale-105 relative z-10">
+                {/* 만약 로컬에 이미지 파일이 없다면 깨진 엑스박스가 나올 수 있으므로 대체 텍스트 혹은 아이콘으로 대응 가능합니다. */}
+                <img src="./급식로고.png" alt="학교 로고" className="w-full h-full object-contain drop-shadow-sm scale-[1.35]" onError={(e) => { e.target.style.display = 'none'; }} />
+              </div>
+              <div className="flex-1 flex justify-center relative z-10 -ml-2">
+                <h1 className="text-[25px] font-black text-slate-800 tracking-tight whitespace-nowrap drop-shadow-sm">바이브 스마트 급식표</h1>
+              </div>
+            </header>
+
+            {/* 본문 영역 */}
+            <main className="flex-1 pb-8 flex flex-col">
+              
+              {/* 날짜 선택 및 변경 네비게이션 */}
+              <div className="bg-white px-4 py-4 rounded-b-3xl shadow-sm z-30 relative border-t border-slate-50">
+                <div className="flex items-center justify-between bg-slate-50 p-2.5 rounded-2xl border border-slate-100 shadow-inner">
+                  {/* 이전날 버튼 */}
+                  <button onClick={() => changeDate(-1)} className="w-12 h-12 flex items-center justify-center text-slate-500 hover:bg-white rounded-xl active:scale-95 transition-all text-xl">
+                    <i className="fa-solid fa-chevron-left"></i>
+                  </button>
+                  
+                  {/* 날짜 표시 영역 (클릭 시 오늘로 이동) */}
+                  <div className="flex flex-col items-center cursor-pointer" onClick={goToday} title="오늘로 이동">
+                    <span className="text-[11px] font-extrabold text-slate-400 mb-0.5 tracking-wider">{selectedDate.getFullYear()}년 {selectedDate.getMonth() + 1}월</span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-2xl font-black text-slate-800">{selectedDate.getDate()}일</span>
+                      <span className={`text-sm font-bold px-2 py-0.5 rounded-lg shadow-sm ${
+                        selectedDate.getDay() === 0 ? 'bg-rose-100 text-rose-600 border border-rose-200' : 
+                        selectedDate.getDay() === 6 ? 'bg-blue-100 text-blue-600 border border-blue-200' : 'bg-slate-200 text-slate-700 border border-slate-300'
+                      }`}>
+                        {getDayOfWeekKorean(selectedDate)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* 다음날 버튼 */}
+                  <button onClick={() => changeDate(1)} className="w-12 h-12 flex items-center justify-center text-slate-500 hover:bg-white rounded-xl active:scale-95 transition-all text-xl">
+                    <i className="fa-solid fa-chevron-right"></i>
+                  </button>
+                </div>
+              </div>
+
+              {/* 하단 뷰 모드 탭 및 알레르기 필터 */}
+              <div className="p-4 space-y-4 animate-slideUp mt-2">
+                
+                {/* 뷰 보기 모드 스위치 버튼군 */}
+                <div className="flex bg-slate-200/50 p-1.5 rounded-xl shadow-inner border border-slate-200/50">
+                  <button onClick={() => setViewMode('daily')} className={`flex-1 py-2.5 text-xs font-black rounded-lg transition-all ${viewMode === 'daily' ? 'bg-white shadow-md text-blue-600' : 'text-slate-500 hover:bg-slate-200'}`}>오늘 식단</button>
+                  <button onClick={() => setViewMode('weekly')} className={`flex-1 py-2.5 text-xs font-black rounded-lg transition-all ${viewMode === 'weekly' ? 'bg-white shadow-md text-blue-600' : 'text-slate-500 hover:bg-slate-200'}`}>주간 식단</button>
+                  <button onClick={() => setShowAllergenFilter(!showAllergenFilter)} className={`flex-1 py-2.5 text-xs font-black rounded-lg transition-all ${showAllergenFilter ? 'bg-rose-50 text-rose-600 shadow-md border border-rose-100' : 'text-slate-500 hover:bg-slate-200'}`}><i className="fa-solid fa-filter"></i> 알레르기</button>
+                </div>
+
+                {/* 알레르기 필터 선택창 (필터 버튼 클릭 시 슬라이드 노출) */}
+                {showAllergenFilter && (
+                  <div className="bg-white p-5 rounded-3xl shadow-sm border border-rose-100 animate-fadeIn">
+                    <h3 className="text-sm font-extrabold text-rose-600 mb-3 flex items-center gap-2">
+                      <i className="fa-solid fa-triangle-exclamation"></i> 나의 알레르기 선택
+                    </h3>
+                    <p className="text-[10px] text-slate-400 mb-3 font-semibold leading-relaxed">
+                      주의해야 할 성분을 탭하여 선택해 주세요. 해당 성분이 포함된 메뉴가 빨간색으로 경고 표시됩니다.
+                    </p>
+                    <div className="flex flex-wrap gap-2 pt-1 pb-1">
+                      {Object.entries(ALLERGENS).map(([code, info]) => {
+                        const numCode = parseInt(code, 10);
+                        const isSelected = selectedAllergens.includes(numCode);
+                        return (
+                          <button
+                            key={code}
+                            onClick={() => toggleAllergen(numCode)}
+                            className={`px-3 py-2 rounded-xl text-xs font-bold transition-all border ${
+                              isSelected ? 'bg-rose-500 text-white border-rose-600 shadow-md scale-105' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            {info.emoji} {info.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* 데이터 로딩 스피너 표시 */}
+                {loading ? (
+                  <div className="py-24 flex flex-col items-center justify-center">
+                    <div className="w-12 h-12 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-4"></div>
+                    <p className="text-sm font-extrabold text-slate-400 animate-pulse">식단 정보를 가져오고 있습니다...</p>
+                  </div>
+                ) : viewMode === 'daily' ? (
+                  
+                  /* 일일 급식 모듈 */
+                  <div className="space-y-4">
+                    {error && !mealData ? (
+                      <div className="bg-white p-10 rounded-3xl text-center shadow-sm border border-slate-100 mt-2">
+                        <i className="fa-solid fa-face-frown-open text-5xl text-slate-300 mb-5"></i>
+                        <h4 className="text-lg font-extrabold text-slate-700 mb-2">등록된 식단이 없습니다!</h4>
+                        <p className="text-xs font-semibold text-slate-500 leading-relaxed break-keep">{error}</p>
+                      </div>
+                    ) : mealData && (
+                      <>
+                        {/* 식단 디테일 정보 카드 */}
+                        <div className="bg-white rounded-3xl p-6 shadow-sm border border-slate-100 relative overflow-hidden mt-2">
+                          <div className="absolute -top-4 -right-4 text-9xl text-blue-50 opacity-40 pointer-events-none rotate-12">
+                            <i className="fa-solid fa-utensils"></i>
+                          </div>
+                          
+                          <div className="flex justify-between items-center mb-6 relative z-10">
+                            <span className="text-xs font-extrabold bg-blue-100 text-blue-800 px-3 py-1.5 rounded-xl shadow-sm border border-blue-200">
+                              <i className="fa-solid fa-bowl-food mr-1"></i> {mealData.MMLAL_INFO}
+                            </span>
+                            <span className="text-xs font-extrabold text-amber-600 bg-amber-50 px-3 py-1.5 rounded-xl border border-amber-100 shadow-sm">
+                              <i className="fa-solid fa-fire mr-0.5"></i> {mealData.CAL_INFO}
+                            </span>
+                          </div>
+
+                          {/* 알레르기 주의 경고창 */}
+                          {activeAllergyCount > 0 && (
+                            <div className="bg-rose-50 border border-rose-200 p-4 rounded-2xl mb-5 flex gap-3 relative z-10 shadow-sm animate-fadeIn">
+                              <i className="fa-solid fa-triangle-exclamation text-rose-500 mt-0.5 text-lg"></i>
+                              <p className="text-xs font-bold text-rose-700 leading-relaxed">
+                                선택하신 알레르기 유발 물질이 <br/>오늘 메뉴 중 <span className="text-rose-900 font-black text-sm underline">{activeAllergyCount}개</span> 포함되어 있습니다!
+                              </p>
+                            </div>
+                          )}
+
+                          {/* 급식 반찬 목록 렌더링 */}
+                          <div className="space-y-3 relative z-10">
+                            {parseMenu(mealData.DDISH_NM).map((food, idx) => {
+                              const hasWarning = checkAllergenMatch(food.allergens);
+                              return (
+                                <div key={idx} className={`p-4 rounded-2xl flex flex-col gap-2.5 transition-all ${hasWarning ? 'bg-rose-50 border border-rose-200 shadow-sm' : 'bg-slate-50 border border-slate-100'}`}>
+                                  <div className="flex justify-between items-center">
+                                    <span className={`font-extrabold text-base tracking-tight ${hasWarning ? 'text-rose-900' : 'text-slate-800'}`}>
+                                      {food.name}
+                                    </span>
+                                    {hasWarning && <i className="fa-solid fa-triangle-exclamation text-rose-500 text-sm animate-pulse"></i>}
+                                  </div>
+                                  
+                                  {/* 개별 식품에 알레르기가 들어있는 경우 작은 배지로 표시 */}
+                                  {food.allergens.length > 0 && (
+                                    <div className="flex flex-wrap gap-1.5 mt-1">
+                                      {food.allergens.map(code => {
+                                        const isT = selectedAllergens.includes(code);
+                                        return ALLERGENS[code] ? (
+                                          <span key={code} className={`text-[10px] font-extrabold px-2 py-1 rounded-lg border ${isT ? 'bg-rose-500 text-white border-rose-600 shadow-sm' : 'bg-white text-slate-500 border-slate-200'}`}>
+                                            {ALLERGENS[code].emoji} {ALLERGENS[code].name}
+                                          </span>
+                                        ) : null;
+                                      })}
+                                    </div>
+                                  )}
+                                </div>
+                              )
+                            })}
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                ) : (
+
+                  /* 주간 급식 리스트 뷰 */
+                  <div className="space-y-3 mt-2">
+                    {Array.from({length: 5}).map((_, i) => {
+                      const d = new Date(selectedDate);
+                      const day = d.getDay();
+                      d.setDate(d.getDate() - day + (day === 0 ? -6 : 1) + i); // 월요일부터 금요일까지 계산
+                      const str = formatDateString(d);
+                      const dayMeal = weeklyMeals[str];
+                      const isToday = d.getDate() === selectedDate.getDate();
+
+                      return (
+                        <div 
+                          key={i} 
+                          onClick={() => { setSelectedDate(d); setViewMode('daily'); }}
+                          className={`bg-white rounded-3xl p-5 shadow-sm border transition-all active:scale-95 cursor-pointer ${isToday ? 'border-blue-400 ring-4 ring-blue-50 shadow-md' : 'border-slate-100'}`}
+                        >
+                          <div className="flex justify-between items-center mb-3 border-b border-slate-100 pb-3">
+                            <div className="flex items-center gap-2.5">
+                              <span className={`text-sm font-black px-2.5 py-1 rounded-xl shadow-sm ${i===4 ? 'bg-blue-100 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-700 border border-slate-200'}`}>
+                                {getDayOfWeekKorean(d)}요일
+                              </span>
+                              <span className="text-xs font-bold text-slate-400">{d.getMonth()+1}월 {d.getDate()}일</span>
+                            </div>
+                            {dayMeal && <span className="text-[10px] font-extrabold text-amber-600 bg-amber-50 px-2 py-1 rounded-lg border border-amber-100">{dayMeal.CAL_INFO}</span>}
+                          </div>
+                          
+                          {dayMeal ? (
+                            <p className="text-xs font-bold text-slate-700 leading-loose">
+                              {parseMenu(dayMeal.DDISH_NM).map(m => m.name).join(', ')}
+                            </p>
+                          ) : (
+                            <div className="py-4 text-center">
+                              <p className="text-xs font-bold text-slate-400 bg-slate-50 py-2 rounded-xl inline-block px-4">식단 정보가 없습니다</p>
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+
+                )}
+              </div>
+            </main>
+
+          </div>
+        </div>
+      );
+    }
+
+    // 리액트 앱 마운트
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
